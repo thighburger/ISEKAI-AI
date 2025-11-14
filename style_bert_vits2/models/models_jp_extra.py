@@ -416,7 +416,11 @@ class TextEncoder(nn.Module):
         g: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         bert_emb = self.bert_proj(bert).transpose(1, 2)
+        
+        # 스타일 벡터의 데이터 타입을 명시적으로 float32로 변환
+        style_vec = style_vec.to(dtype=torch.float32)
         style_emb = self.style_proj(style_vec.unsqueeze(1))
+        
         x = (
             self.emb(x)
             + self.tone_emb(tone)

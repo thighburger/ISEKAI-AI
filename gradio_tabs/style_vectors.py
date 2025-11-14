@@ -1,6 +1,6 @@
 """
 TODO:
-importが重いので、WebUI全般が重くなっている。どうにかしたい。
+import가 무거워서 WebUI 전체가 느려지고 있습니다. 해결 방법을 찾아야 합니다.
 """
 
 import json
@@ -46,19 +46,50 @@ def load(model_name: str, reduction_method: str):
     # foo.wav.npy -> foo.wav
     wav_files = [f.with_suffix("") for f in style_vector_files]
     logger.info(f"Found {len(style_vector_files)} style vectors in {wavs_dir}")
-    style_vectors = [np.load(f) for f in style_vector_files]
-    x = np.array(style_vectors)
-    mean = np.mean(x, axis=0)
-    if reduction_method == "t-SNE":
-        x_reduced = tsne.fit_transform(x)
-    elif reduction_method == "UMAP":
-        x_reduced = umap.fit_transform(x)
-    else:
-        raise ValueError("Invalid reduction method")
-    x_reduced = np.asarray(x_reduced)
-    plt.figure(figsize=(6, 6))
-    plt.scatter(x_reduced[:, 0], x_reduced[:, 1])
-    return plt
+    
+    # 빈 배열 처리
+    if len(style_vector_files) == 0:
+        x = np.array([], dtype=np.float32).reshape(0, 256)  # 빈 배열이지만 올바른 형태로
+        mean = np.zeros(256, dtype=np.float32)  # 기본 평균값
+        x_reduced = None
+        plt.figure(figsize=(6, 6))
+        plt.text(0.5, 0.5, f"No style vectors found in {wavs_dir}\nPlease check the path.", 
+                ha='center', va='center', transform=plt.gca().transAxes)
+        return plt
+    
+    # 스타일 벡터 로드 및 데이터 타입 보장
+    style_vectors = []
+    for f in style_vector_files:
+        vector = np.load(f)
+        # float32로 변환하여 타입 일관성 보장
+        if vector.dtype != np.float32:
+            vector = vector.astype(np.float32)
+        style_vectors.append(vector)
+    
+    x = np.array(style_vectors, dtype=np.float32)
+    mean = np.mean(x, axis=0).astype(np.float32)
+    
+    # 차원 축소 처리
+    try:
+        if reduction_method == "t-SNE":
+            x_reduced = tsne.fit_transform(x)
+        elif reduction_method == "UMAP":
+            x_reduced = umap.fit_transform(x)
+        else:
+            raise ValueError("Invalid reduction method")
+        x_reduced = np.asarray(x_reduced, dtype=np.float32)
+        
+        plt.figure(figsize=(6, 6))
+        plt.scatter(x_reduced[:, 0], x_reduced[:, 1])
+        return plt
+        
+    except Exception as e:
+        logger.error(f"Error during dimensionality reduction: {e}")
+        x_reduced = None
+        plt.figure(figsize=(6, 6))
+        plt.text(0.5, 0.5, f"Error during {reduction_method}:\n{str(e)}", 
+                ha='center', va='center', transform=plt.gca().transAxes)
+        return plt
 
 
 def do_clustering(n_clusters=4, method="KMeans"):
@@ -100,17 +131,17 @@ def do_dbscan(eps=2.5, min_samples=15):
 
 
 def representative_wav_files(cluster_id, num_files=1):
-    # y_predの中でcluster_indexに関するメドイドを探す
+    # y_pred의 중에서 cluster_index에 대한 메도이드를 찾습니다
     cluster_indices = np.where(y_pred == cluster_id)[0]
     cluster_vectors = x[cluster_indices]
-    # クラスタ内の全ベクトル間の距離を計算
+    # 클러스터 내의 모든 벡터 간의 거리를 계산
     distances = pdist(cluster_vectors)
     distance_matrix = squareform(distances)
 
-    # 各ベクトルと他の全ベクトルとの平均距離を計算
+    # 각 벡터와 다른 모든 벡터와의 평균 거리를 계산
     mean_distances = distance_matrix.mean(axis=1)
 
-    # 平均距離が最も小さい順にnum_files個のインデックスを取得
+    # 평균 거리가 가장 작은 순서대로 num_files개의 인덱스를 가져옵니다
     closest_indices = np.argsort(mean_distances)[:num_files]
 
     return cluster_indices[closest_indices]
@@ -130,14 +161,14 @@ def do_dbscan_gradio(eps=2.5, min_samples=15):
             x_reduced[y_pred == i, 0],
             x_reduced[y_pred == i, 1],
             color=cmap(i),
-            label=f"Style {i + 1}",
+            label=f"스타일 {i + 1}",
         )
     # Noise cluster (-1) is black
     plt.scatter(
         x_reduced[y_pred == -1, 0],
         x_reduced[y_pred == -1, 1],
         color="black",
-        label="Noise",
+        label="노이즈",
     )
     plt.legend()
 
@@ -148,14 +179,14 @@ def do_dbscan_gradio(eps=2.5, min_samples=15):
         return [
             plt,
             gr.Slider(maximum=MAX_CLUSTER_NUM),
-            f"クラスタ数が多すぎます、パラメータを変えてみてください。: {n_clusters}",
+            f"클러스터 수가 너무 많습니다. 매개변수를 조정해보세요: {n_clusters}",
         ] + [gr.Audio(visible=False)] * MAX_AUDIO_NUM
 
     elif n_clusters == 0:
         return [
             plt,
             gr.Slider(maximum=MAX_CLUSTER_NUM),
-            "クラスタが数が0です。パラメータを変えてみてください。",
+            "클러스터 수가 0입니다. 매개변수를 조정해보세요.",
         ] + [gr.Audio(visible=False)] * MAX_AUDIO_NUM
 
     return [plt, gr.Slider(maximum=n_clusters, value=1), n_clusters] + [
@@ -164,9 +195,9 @@ def do_dbscan_gradio(eps=2.5, min_samples=15):
 
 
 def representative_wav_files_gradio(cluster_id, num_files=1):
-    cluster_id = cluster_id - 1  # UIでは1から始まるので0からにする
+    cluster_id = cluster_id - 1  # UI에서는 1부터 시작하므로 0부터 시작하도록 합니다
     closest_indices = representative_wav_files(cluster_id, num_files)
-    actual_num_files = len(closest_indices)  # ファイル数が少ないときのため
+    actual_num_files = len(closest_indices)  # 파일 수가 적을 때를 대비
     return [
         gr.Audio(wav_files[i], visible=True, label=str(wav_files[i]))
         for i in closest_indices
@@ -185,7 +216,7 @@ def do_clustering_gradio(n_clusters=4, method="KMeans"):
             x_reduced[y_pred == i, 0],
             x_reduced[y_pred == i, 1],
             color=cmap(i),
-            label=f"Style {i + 1}",
+            label=f"스타일 {i + 1}",
         )
     plt.legend()
 
@@ -195,7 +226,7 @@ def do_clustering_gradio(n_clusters=4, method="KMeans"):
 
 
 def save_style_vectors_from_clustering(model_name: str, style_names_str: str):
-    """centerとcentroidsを保存する"""
+    """center와 centroids를 저장합니다"""
     result_dir = assets_root / model_name
     result_dir.mkdir(parents=True, exist_ok=True)
     style_vectors = np.stack([mean] + centroids)
@@ -206,16 +237,16 @@ def save_style_vectors_from_clustering(model_name: str, style_names_str: str):
     np.save(style_vector_path, style_vectors)
     logger.success(f"Saved style vectors to {style_vector_path}")
 
-    # config.jsonの更新
+    # config.json 업데이트
     config_path = result_dir / "config.json"
     if not config_path.exists():
-        return f"{config_path}が存在しません。"
+        return f"{config_path}가 존재하지 않습니다."
     style_names = [name.strip() for name in style_names_str.split(",")]
     style_name_list = [DEFAULT_STYLE] + style_names
     if len(style_name_list) != len(centroids) + 1:
-        return f"スタイルの数が合いません。`,`で正しく{len(centroids)}個に区切られているか確認してください: {style_names_str}"
+        return f"스타일 수가 맞지 않습니다. `,`로 올바르게 {len(centroids)}개로 구분되어 있는지 확인하세요: {style_names_str}"
     if len(set(style_names)) != len(style_names):
-        return "スタイル名が重複しています。"
+        return "스타일 이름이 중복됩니다."
 
     logger.info(f"Backup {config_path} to {config_path}.bak")
     shutil.copy(config_path, f"{config_path}.bak")
@@ -227,16 +258,16 @@ def save_style_vectors_from_clustering(model_name: str, style_names_str: str):
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(json_dict, f, indent=2, ensure_ascii=False)
     logger.success(f"Updated {config_path}")
-    return f"成功!\n{style_vector_path}に保存し{config_path}を更新しました。"
+    return f"성공!\n{style_vector_path}에 저장하고 {config_path}를 업데이트했습니다."
 
 
 def save_style_vectors_from_files(
     model_name: str, audio_files_str: str, style_names_str: str
 ):
-    """音声ファイルからスタイルベクトルを作成して保存する"""
+    """음성 파일에서 스타일 벡터를 생성하여 저장합니다"""
     global mean
     if len(x) == 0:
-        return "Error: スタイルベクトルを読み込んでください。"
+        return "오류: 스타일 벡터를 먼저 로드해주세요."
     mean = np.mean(x, axis=0)
 
     result_dir = assets_root / model_name
@@ -244,17 +275,17 @@ def save_style_vectors_from_files(
     audio_files = [name.strip() for name in audio_files_str.split(",")]
     style_names = [name.strip() for name in style_names_str.split(",")]
     if len(audio_files) != len(style_names):
-        return f"音声ファイルとスタイル名の数が合いません。`,`で正しく{len(style_names)}個に区切られているか確認してください: {audio_files_str}と{style_names_str}"
+        return f"음성 파일과 스타일 이름의 수가 맞지 않습니다. `,`로 올바르게 {len(style_names)}개로 구분되어 있는지 확인하세요: {audio_files_str}와 {style_names_str}"
     style_name_list = [DEFAULT_STYLE] + style_names
     if len(set(style_names)) != len(style_names):
-        return "スタイル名が重複しています。"
+        return "스타일 이름이 중복됩니다."
     style_vectors = [mean]
 
     wavs_dir = dataset_root / model_name / "wavs"
     for audio_file in audio_files:
         path = wavs_dir / audio_file
         if not path.exists():
-            return f"{path}が存在しません。"
+            return f"{path}가 존재하지 않습니다."
         style_vectors.append(np.load(f"{path}.npy"))
     style_vectors = np.stack(style_vectors)
     assert len(style_name_list) == len(style_vectors)
@@ -264,10 +295,10 @@ def save_style_vectors_from_files(
         shutil.copy(style_vector_path, f"{style_vector_path}.bak")
     np.save(style_vector_path, style_vectors)
 
-    # config.jsonの更新
+    # config.json 업데이트
     config_path = result_dir / "config.json"
     if not config_path.exists():
-        return f"{config_path}が存在しません。"
+        return f"{config_path}가 존재하지 않습니다."
     logger.info(f"Backup {config_path} to {config_path}.bak")
     shutil.copy(config_path, f"{config_path}.bak")
 
@@ -279,14 +310,14 @@ def save_style_vectors_from_files(
 
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(json_dict, f, indent=2, ensure_ascii=False)
-    return f"成功!\n{style_vector_path}に保存し{config_path}を更新しました。"
+    return f"성공!\n{style_vector_path}에 저장하고 {config_path}를 업데이트했습니다."
 
 
 def save_style_vectors_by_dirs(model_name: str, audio_dir_str: str):
     if model_name == "":
-        return "モデル名を入力してください。"
+        return "모델명을 입력해주세요."
     if audio_dir_str == "":
-        return "音声ファイルが入っているディレクトリを入力してください。"
+        return "음성 파일이 들어있는 디렉토리를 입력해주세요."
 
     from concurrent.futures import ThreadPoolExecutor
     from multiprocessing import cpu_count
@@ -329,7 +360,7 @@ def save_style_vectors_by_dirs(model_name: str, audio_dir_str: str):
     result_dir = assets_root / model_name
     config_path = result_dir / "config.json"
     if not config_path.exists():
-        return f"{config_path}が存在しません。"
+        return f"{config_path}가 존재하지 않습니다."
     logger.info(f"Backup {config_path} to {config_path}.bak")
     shutil.copy(config_path, f"{config_path}.bak")
 
@@ -343,32 +374,32 @@ def save_style_vectors_by_dirs(model_name: str, audio_dir_str: str):
         config_path=config_path,
         config_output_path=config_path,
     )
-    return f"成功!\n{result_dir}にスタイルベクトルを保存しました。"
+    return f"성공!\n{result_dir}에 스타일 벡터를 저장했습니다."
 
 
 how_to_md = f"""
-Style-Bert-VITS2でこまかくスタイルを指定して音声合成するには、モデルごとにスタイルベクトルのファイル`style_vectors.npy`を作成する必要があります。
+Style-Bert-VITS2에서 세밀한 스타일을 지정하여 음성 합성을 하려면, 모델마다 스타일 벡터 파일 `style_vectors.npy`를 생성해야 합니다.
 
-ただし、学習の過程では自動的に、平均スタイル「{DEFAULT_STYLE}」と、（**Ver 2.5.0以降からは**）音声をサブフォルダに分けていた場合はそのサブフォルダごとのスタイルが保存されています。
+다만, 학습 과정에서는 자동으로 평균 스타일 「{DEFAULT_STYLE}」과, (**Ver 2.5.0 이후부터는**) 음성을 서브폴더로 나누어 둔 경우 그 서브폴더별 스타일이 저장됩니다.
 
-## 方法
+## 방법
 
-- 方法0: 音声を作りたいスタイルごとのサブフォルダに分け、そのフォルダごとにスタイルベクトルを作成
-- 方法1: 音声ファイルを自動でスタイル別に分け、その各スタイルの平均を取って保存
-- 方法2: スタイルを代表する音声ファイルを手動で選んで、その音声のスタイルベクトルを保存
-- 方法3: 自分でもっと頑張ってこだわって作る（JVNVコーパスなど、もともとスタイルラベル等が利用可能な場合はこれがよいかも）
+- 방법0: 음성을 만들고 싶은 스타일별 서브폴더로 나누어, 그 폴더별로 스타일 벡터를 생성
+- 방법1: 음성 파일을 자동으로 스타일별로 분류하고, 각 스타일의 평균을 구해 저장
+- 방법2: 스타일을 대표하는 음성 파일을 수동으로 선택하고, 그 음성의 스타일 벡터를 저장
+- 방법3: 직접 더 세밀하게 조정해서 만들기 (JVNV 코퍼스 등, 원래 스타일 라벨 등이 사용 가능한 경우 이것이 좋을 수 있음)
 """
 
 method0 = """
-音声をスタイルごとにサブフォルダを作り、その中に音声ファイルを入れてください。
+음성을 스타일별로 서브폴더를 만들어, 그 안에 음성 파일을 넣어주세요.
 
-**注意**
+**주의사항**
 
-- Ver 2.5.0以降では、`inputs/`フォルダや`raw/`フォルダにサブディレクトリに分けて音声ファイルを入れるだけで、スタイルベクトルが自動で作成されるので、この手順は不要です。
-- それ未満のバージョンで学習したモデルに新しくスタイルベクトルをつけたい場合や、学習に使ったのとは別の音声でスタイルベクトルを作成したい場合に使います。
-- 学習との整合性のため、もし**現在学習中や、今後学習する予定がある場合は**、音声ファイルは、`Data/{モデル名}/wavs`フォルダではなく**新しい別のディレクトリに保存してください**。
+- Ver 2.5.0 이후에는 `inputs/` 폴더나 `raw/` 폴더에 서브디렉토리로 나누어 음성 파일을 넣기만 하면 스타일 벡터가 자동으로 생성되므로, 이 과정은 불필요합니다.
+- 그 이전 버전으로 학습한 모델에 새로 스타일 벡터를 추가하고 싶거나, 학습에 사용한 것과는 다른 음성으로 스타일 벡터를 생성하고 싶은 경우에 사용합니다.
+- 학습과의 일관성을 위해, **현재 학습 중이거나 앞으로 학습할 예정이 있다면**, 음성 파일은 `Data/{모델명}/wavs` 폴더가 아닌 **새로운 별도 디렉토리에 저장해주세요**.
 
-例:
+예:
 
 ```bash
 audio_dir
@@ -385,77 +416,76 @@ audio_dir
 """
 
 method1 = f"""
-学習の時に取り出したスタイルベクトルを読み込んで、可視化を見ながらスタイルを分けていきます。
+학습 시 추출한 스타일 벡터를 로드하여, 시각화를 보면서 스타일을 분류해 나갑니다.
 
-手順:
-1. 図を眺める
-2. スタイル数を決める（平均スタイルを除く）
-3. スタイル分けを行って結果を確認
-4. スタイルの名前を決めて保存
+절차:
+1. 그래프 살펴보기
+2. 스타일 수 결정하기 (평균 스타일 제외)
+3. 스타일 분류를 실행하고 결과 확인하기
+4. 스타일 이름을 정하고 저장하기
 
+상세: 스타일 벡터(256차원)들을 적절한 알고리즘으로 클러스터링하여, 각 클러스터의 중심 벡터(와 전체 평균 벡터)를 저장합니다.
 
-詳細: スタイルベクトル(256次元)たちを適当なアルゴリズムでクラスタリングして、各クラスタの中心のベクトル（と全体の平均ベクトル）を保存します。
-
-平均スタイル（{DEFAULT_STYLE}）は自動的に保存されます。
+평균 스타일 ({DEFAULT_STYLE})은 자동으로 저장됩니다.
 """
 
 dbscan_md = """
-DBSCANという方法でスタイル分けを行います。
-こちらの方が方法1よりも特徴がはっきり出るもののみを取り出せ、よいスタイルベクトルが作れるかもしれません。
-ただし事前にスタイル数は指定できません。
+DBSCAN이라는 방법으로 스타일 분류를 실행합니다.
+이 방법이 방법1보다 특징이 뚜렷한 것만을 추출할 수 있어서, 더 좋은 스타일 벡터를 만들 수 있을지도 모릅니다.
+다만 사전에 스타일 수를 지정할 수는 없습니다.
 
-パラメータ：
-- eps: この値より近い点同士をどんどん繋げて同じスタイル分類とする。小さいほどスタイル数が増え、大きいほどスタイル数が減る傾向。
-- min_samples: ある点をスタイルの核となる点とみなすために必要な近傍の点の数。小さいほどスタイル数が増え、大きいほどスタイル数が減る傾向。
+매개변수:
+- eps: 이 값보다 가까운 점들을 계속 연결하여 같은 스타일로 분류합니다. 작을수록 스타일 수가 증가하고, 클수록 스타일 수가 감소하는 경향이 있습니다.
+- min_samples: 어떤 점을 스타일의 핵심 점으로 간주하기 위해 필요한 근접 점의 수입니다. 작을수록 스타일 수가 증가하고, 클수록 스타일 수가 감소하는 경향이 있습니다.
 
-UMAPの場合はepsは0.3くらい、t-SNEの場合は2.5くらいがいいかもしれません。min_samplesはデータ数に依存するのでいろいろ試してみてください。
+UMAP의 경우 eps는 0.3 정도, t-SNE의 경우 2.5 정도가 좋을 것 같습니다. min_samples는 데이터 수에 따라 달라지므로 여러 값을 시도해보세요.
 
-詳細：
-https://ja.wikipedia.org/wiki/DBSCAN
+상세:
+https://ko.wikipedia.org/wiki/DBSCAN
 """
 
 
 def create_style_vectors_app():
     with gr.Blocks(theme=GRADIO_THEME) as app:
-        with gr.Accordion("使い方", open=False):
+        with gr.Accordion("사용법", open=False):
             gr.Markdown(how_to_md)
-        model_name = gr.Textbox(placeholder="your_model_name", label="モデル名")
-        with gr.Tab("方法0: サブフォルダごとにスタイルベクトルを作成"):
+        model_name = gr.Textbox(placeholder="your_model_name", label="모델명")
+        with gr.Tab("방법0: 서브폴더별로 스타일 벡터 생성"):
             gr.Markdown(method0)
             audio_dir = gr.Textbox(
                 placeholder="path/to/audio_dir",
-                label="音声が入っているフォルダ",
-                info="音声ファイルをスタイルごとにサブフォルダに分けて保存してください。",
+                label="음성이 들어있는 폴더",
+                info="음성 파일을 스타일별로 서브폴더에 나누어 저장해주세요.",
             )
-            method0_btn = gr.Button("スタイルベクトルを作成", variant="primary")
-            method0_info = gr.Textbox(label="結果")
+            method0_btn = gr.Button("스타일 벡터 생성", variant="primary")
+            method0_info = gr.Textbox(label="결과")
             method0_btn.click(
                 save_style_vectors_by_dirs,
                 inputs=[model_name, audio_dir],
                 outputs=[method0_info],
             )
-        with gr.Tab("その他の方法"):
+        with gr.Tab("기타 방법"):
             with gr.Row():
                 reduction_method = gr.Radio(
                     choices=["UMAP", "t-SNE"],
-                    label="次元削減方法",
-                    info="v 1.3以前はt-SNEでしたがUMAPのほうがよい可能性もあります。",
+                    label="차원 축소 방법",
+                    info="v 1.3 이전에는 t-SNE였지만 UMAP이 더 좋을 가능성도 있습니다.",
                     value="UMAP",
                 )
-                load_button = gr.Button("スタイルベクトルを読み込む", variant="primary")
-            output = gr.Plot(label="音声スタイルの可視化")
+                load_button = gr.Button("스타일 벡터 로드", variant="primary")
+            output = gr.Plot(label="음성 스타일 시각화")
             load_button.click(
                 load, inputs=[model_name, reduction_method], outputs=[output]
             )
-            with gr.Tab("方法1: スタイル分けを自動で行う"):
-                with gr.Tab("スタイル分け1"):
+            with gr.Tab("방법1: 자동 스타일 분류"):
+                with gr.Tab("스타일 분류1"):
                     n_clusters = gr.Slider(
                         minimum=2,
                         maximum=10,
                         step=1,
                         value=4,
-                        label="作るスタイルの数（平均スタイルを除く）",
-                        info="上の図を見ながらスタイルの数を試行錯誤してください。",
+                        label="생성할 스타일 수 (평균 스타일 제외)",
+                        info="위 그래프를 보면서 스타일 수를 시행착오로 조정해보세요.",
                     )
                     c_method = gr.Radio(
                         choices=[
@@ -464,12 +494,12 @@ def create_style_vectors_app():
                             "Agglomerative",
                             "KMeans",
                         ],
-                        label="アルゴリズム",
-                        info="分類する（クラスタリング）アルゴリズムを選択します。いろいろ試してみてください。",
+                        label="알고리즘",
+                        info="분류(클러스터링) 알고리즘을 선택합니다. 여러 가지를 시도해보세요.",
                         value="Agglomerative after reduction",
                     )
-                    c_button = gr.Button("スタイル分けを実行")
-                with gr.Tab("スタイル分け2: DBSCAN"):
+                    c_button = gr.Button("스타일 분류 실행")
+                with gr.Tab("스타일 분류2: DBSCAN"):
                     gr.Markdown(dbscan_md)
                     eps = gr.Slider(
                         minimum=0.1,
@@ -486,11 +516,11 @@ def create_style_vectors_app():
                         label="min_samples",
                     )
                     with gr.Row():
-                        dbscan_button = gr.Button("スタイル分けを実行")
-                        num_styles_result = gr.Textbox(label="スタイル数")
-                gr.Markdown("スタイル分けの結果")
+                        dbscan_button = gr.Button("스타일 분류 실행")
+                        num_styles_result = gr.Textbox(label="스타일 수")
+                gr.Markdown("스타일 분류 결과")
                 gr.Markdown(
-                    "注意: もともと256次元なものをを2次元に落としているので、正確なベクトルの位置関係ではありません。"
+                    "주의: 원래 256차원인 것을 2차원으로 줄인 것이므로, 정확한 벡터의 위치 관계는 아닙니다."
                 )
                 with gr.Row():
                     gr_plot = gr.Plot()
@@ -501,17 +531,17 @@ def create_style_vectors_app():
                                 maximum=MAX_CLUSTER_NUM,
                                 step=1,
                                 value=1,
-                                label="スタイル番号",
-                                info="選択したスタイルの代表音声を表示します。",
+                                label="스타일 번호",
+                                info="선택한 스타일의 대표 음성을 표시합니다.",
                             )
                             num_files = gr.Slider(
                                 minimum=1,
                                 maximum=MAX_AUDIO_NUM,
                                 step=1,
                                 value=5,
-                                label="代表音声の数をいくつ表示するか",
+                                label="표시할 대표 음성 수",
                             )
-                            get_audios_button = gr.Button("代表音声を取得")
+                            get_audios_button = gr.Button("대표 음성 가져오기")
                         with gr.Row():
                             audio_list = []
                             for i in range(MAX_AUDIO_NUM):
@@ -534,44 +564,44 @@ def create_style_vectors_app():
                         inputs=[cluster_index, num_files],
                         outputs=audio_list,
                     )
-                gr.Markdown("結果が良さそうなら、これを保存します。")
+                gr.Markdown("결과가 만족스러우면 저장합니다.")
                 style_names = gr.Textbox(
-                    "Angry, Sad, Happy",
-                    label="スタイルの名前",
-                    info=f"スタイルの名前を`,`で区切って入力してください（日本語可）。例: `Angry, Sad, Happy`や`怒り, 悲しみ, 喜び`など。平均音声は{DEFAULT_STYLE}として自動的に保存されます。",
+                    "화남, 슬픔, 기쁨",
+                    label="스타일 이름",
+                    info=f"스타일 이름을 `,`로 구분하여 입력해주세요 (한국어 가능). 예: `화남, 슬픔, 기쁨` 또는 `Angry, Sad, Happy` 등. 평균 음성은 {DEFAULT_STYLE}로 자동 저장됩니다.",
                 )
                 with gr.Row():
                     save_button1 = gr.Button(
-                        "スタイルベクトルを保存", variant="primary"
+                        "스타일 벡터 저장", variant="primary"
                     )
-                    info2 = gr.Textbox(label="保存結果")
+                    info2 = gr.Textbox(label="저장 결과")
 
                 save_button1.click(
                     save_style_vectors_from_clustering,
                     inputs=[model_name, style_names],
                     outputs=[info2],
                 )
-            with gr.Tab("方法2: 手動でスタイルを選ぶ"):
+            with gr.Tab("방법2: 수동 스타일 선택"):
                 gr.Markdown(
-                    "下のテキスト欄に、各スタイルの代表音声のファイル名を`,`区切りで、その横に対応するスタイル名を`,`区切りで入力してください。"
+                    "아래 텍스트 필드에 각 스타일의 대표 음성 파일명을 `,`로 구분하여, 그 옆에 해당하는 스타일 이름을 `,`로 구분하여 입력해주세요."
                 )
-                gr.Markdown("例: `angry.wav, sad.wav, happy.wav`と`Angry, Sad, Happy`")
+                gr.Markdown("예: `angry.wav, sad.wav, happy.wav`와 `화남, 슬픔, 기쁨`")
                 gr.Markdown(
-                    f"注意: {DEFAULT_STYLE}スタイルは自動的に保存されます、手動では{DEFAULT_STYLE}という名前のスタイルは指定しないでください。"
+                    f"주의: {DEFAULT_STYLE} 스타일은 자동으로 저장됩니다. 수동으로는 {DEFAULT_STYLE}라는 이름의 스타일을 지정하지 마세요."
                 )
                 with gr.Row():
                     audio_files_text = gr.Textbox(
-                        label="音声ファイル名",
+                        label="음성 파일명",
                         placeholder="angry.wav, sad.wav, happy.wav",
                     )
                     style_names_text = gr.Textbox(
-                        label="スタイル名", placeholder="Angry, Sad, Happy"
+                        label="스타일 이름", placeholder="화남, 슬픔, 기쁨"
                     )
                 with gr.Row():
                     save_button2 = gr.Button(
-                        "スタイルベクトルを保存", variant="primary"
+                        "스타일 벡터 저장", variant="primary"
                     )
-                    info2 = gr.Textbox(label="保存結果")
+                    info2 = gr.Textbox(label="저장 결과")
                     save_button2.click(
                         save_style_vectors_from_files,
                         inputs=[model_name, audio_files_text, style_names_text],
